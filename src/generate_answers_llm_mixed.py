@@ -273,19 +273,19 @@ def generate_and_save(
             write_pickle(all_info, file_name)
             all_info = []
 
-from transformers import AutoTokenizer
+# from transformers import AutoTokenizer
 def main():
     args = parse_arguments()
 
+    # print("Loading LLM...")
+    # tokenizer = AutoTokenizer.from_pretrained(args.llm_id)
     print("Loading LLM...")
-    tokenizer = AutoTokenizer.from_pretrained(args.llm_id)
-    # llm_id = args.llm_id
-    # llm = LLM(
-    #     llm_id, device, quantization_bits=4, 
-    #     model_max_length=args.model_max_length
-    # )
-    # tokenizer = llm.tokenizer
-    # tokenizer=None
+    llm_id = args.llm_id
+    llm = LLM(
+        llm_id, device, quantization_bits=4, 
+        model_max_length=args.model_max_length
+    )
+    tokenizer = llm.tokenizer
     print("LLM loaded")
 
 
