@@ -36,6 +36,11 @@ def read_generation_results(file_path: str, df: pd.DataFrame) -> List[Dict]:
             gold_document_indices = example['gold_document_idx']
             generated_answers = example['generated_answer']
             prompt_tokens_lens = example['prompt_tokens_len']
+            #this loop added
+            if len(document_indices) != len(example_ids):
+                print(f"WARNING: document_indices length ({len(document_indices)}) != example_ids length ({len(example_ids)})")
+                print(f"  example['document_indices'] structure: {[len(x) if isinstance(x, list) else 'not a list' for x in example['document_indices']]}")
+                continue
 
             for i in range(len(example_ids)):
                 example_id = example_ids[i]
