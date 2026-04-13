@@ -25,7 +25,7 @@ info = {
         "data_path": 'data/10k_train_dataset.json',
     },
     "test": {
-        "data_path": 'data/test.json',
+        "data_path": 'data/test_dataset.json',
     }
 }
 
