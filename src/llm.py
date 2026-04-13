@@ -127,3 +127,6 @@ class LLM:
         )
         return self.tokenizer.batch_decode(generated_ids, skip_special_tokens=True)
 
+llm = LLM(
+    "NousResearch/Llama-2-7b-chat-hf", "cuda", quantization_bits=4, 
+)
