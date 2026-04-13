@@ -165,8 +165,6 @@ def garble_text(
     duplicate_ratio: float = 0.1,
     seed: int = None
 ) -> str:
-    print("I am called")
-    print("text",text)
     """
     Garble a document by breaking syntax while keeping surface tokens.
 
@@ -211,7 +209,6 @@ def garble_text(
     for src, tgt in zip(shuffle_indices, shuffle_indices[::-1]):
         shuffled[src], shuffled[tgt] = shuffled[tgt], shuffled[src]
 
-    print("###############################################################"," ".join(shuffled))
     return " ".join(shuffled)
 
 
@@ -300,13 +297,18 @@ def counterfactual_noise(
     text = re.sub(r"\b\d+\b", invert_number, text)
     
     # Strategy 2: Shift dates (forward or backward by random days)
+    # Pre-compute random offsets to avoid calling randint in every match
+    date_offsets = [random.randint(-30, 30) for _ in range(50)]
+    date_offset_idx = [0]
+    
     def shift_date(match):
         year, month, day = match.groups()
         try:
             date_obj = datetime(int(year), int(month), int(day))
-            # Shift by random number of days (-30 to +30)
+            offset = date_offsets[date_offset_idx[0] % len(date_offsets)]
+            date_offset_idx[0] += 1
             from datetime import timedelta
-            shifted = date_obj + timedelta(days=random.randint(-30, 30))
+            shifted = date_obj + timedelta(days=offset)
             return f"{shifted.year}-{shifted.month:02d}-{shifted.day:02d}"
         except:
             return match.group()
@@ -387,12 +389,18 @@ def semantic_noise(
     # Get indices to exclude (already in context)
     excluded_indices = set(retrieved_indices + random_indices)
     
-    # Find candidates: documents with keyword overlap that don't contain answers
+    # OPTIMIZATION: Sample only a subset of the corpus instead of checking all documents
+    # This drastically reduces computation: O(corpus_size) -> O(sample_size)
+    corpus_size = len(corpus)
+    sample_size = min(5000, max(100, corpus_size // 10))  # Sample 10% or 5000 docs max
+    
+    # Randomly sample indices excluding those already used
+    available_indices = [i for i in range(corpus_size) if i not in excluded_indices]
+    sample_indices = random.sample(available_indices, min(sample_size, len(available_indices)))
+    
+    # Find candidates from the sample: documents with keyword overlap that don't contain answers
     candidates = []
-    for idx in range(len(corpus)):
-        if idx in excluded_indices:
-            continue
-        
+    for idx in sample_indices:
         doc_info = corpus[idx]
         doc_text = doc_info.get('contents', '') or doc_info.get('text', '')
         
