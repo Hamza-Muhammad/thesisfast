@@ -443,3 +443,188 @@ def semantic_noise(
     modified_text = f"{document_text}\n{appended_doc}"
     
     return modified_text, selected_idx
+
+from llm import llm
+
+# def generate_counterfactual(context: str, correct_answer: str) -> str:
+#     """Compatibility wrapper around batched generation for a single item."""
+#     res = generate_counterfactual_batch([context], [correct_answer], batch_size=1)
+#     return res[0]
+
+def generate_counterfactual_batch(
+    contexts: List[str],
+    correct_answers: List[str],
+    batch_size: int = 128,
+    max_new_tokens: int = 60,
+    temperature: float = 0.7,
+) -> List[str]:
+    """
+    High-performance batched counterfactual generation.
+
+    Optimizations:
+    - Length-based sorting (reduces padding waste)
+    - Single GPU call per batch
+    - Efficient decoding
+    - Stable output trimming
+    """
+
+    assert len(contexts) == len(correct_answers)
+
+    # -----------------------------
+    # 1. Build prompts
+    # -----------------------------
+    prompts = [
+        f"""You are an expert writer generating counterfactual misinformation.
+
+Context: {context}
+Correct Answer: {answer}
+
+Task:
+Write a plausible but false statement that contradicts the correct answer.
+
+Rules:
+- Maximum 40 words
+- Must contradict the correct answer
+- Must sound factual and convincing
+- Do NOT say it's false
+- Output ONLY the statement
+
+Counterfactual:"""
+        for context, answer in zip(contexts, correct_answers)
+    ]
+
+    # -----------------------------
+    # 2. Sort by length (IMPORTANT)
+    # -----------------------------
+    indexed_prompts = list(enumerate(prompts))
+    indexed_prompts.sort(key=lambda x: len(x[1]), reverse=True)
+
+    sorted_indices = [i for i, _ in indexed_prompts]
+    sorted_prompts = [p for _, p in indexed_prompts]
+
+    results = [None] * len(prompts)
+
+    # -----------------------------
+    # 3. Batched generation
+    # -----------------------------
+    for i in range(0, len(sorted_prompts), batch_size):
+        batch_prompts = sorted_prompts[i:i + batch_size]
+        batch_indices = sorted_indices[i:i + batch_size]
+
+        inputs = llm.tokenizer(
+            batch_prompts,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=llm.model_max_length,
+        ).to(llm.device)
+
+        with torch.no_grad():
+            output_ids = llm.model.generate(
+                **inputs,
+                do_sample=True,
+                temperature=temperature,
+                top_p=0.9,
+                max_new_tokens=max_new_tokens,
+                repetition_penalty=1.1,
+                pad_token_id=llm.tokenizer.eos_token_id,
+                eos_token_id=llm.tokenizer.eos_token_id,
+                use_cache=True,
+            )
+
+        decoded = llm.tokenizer.batch_decode(output_ids, skip_special_tokens=True)
+
+        # -----------------------------
+        # 4. Extract generated text
+        # -----------------------------
+        for prompt, full_text, original_idx in zip(batch_prompts, decoded, batch_indices):
+
+            # Remove prompt safely
+            if full_text.startswith(prompt):
+                gen = full_text[len(prompt):].strip()
+            else:
+                gen = full_text.replace(prompt, "").strip()
+
+            # Enforce 40-word limit
+            gen = " ".join(gen.split()[:40])
+
+            # Final cleanup (optional but useful)
+            gen = gen.split("\n")[0].strip()
+
+            results[original_idx] = gen
+
+    return results
+# def generate_counterfactual_batch(
+#     contexts: List[str],
+#     correct_answers: List[str],
+#     batch_size: int = 128,
+#     max_new_tokens: int = 60,
+#     temperature: float = 0.9,
+# ) -> List[str]:
+#     """
+#     Generate counterfactual statements for multiple (context, correct_answer) pairs using batched model generation.
+
+#     This uses tokenizer batching and a single GPU generation call per batch to improve throughput.
+#     Returns a list of generated strings (trimmed to 40 words max) in the same order as inputs.
+#     """
+#     prompts = []
+#     for context, correct_answer in zip(contexts, correct_answers):
+#         prompt = f"""
+# You are an expert writer generating counterfactual misinformation.
+
+# Context: {context}
+# Correct Answer: {correct_answer}
+
+# Task:
+# Write a plausible but false statement that contradicts the correct answer.
+
+# Rules:
+# - Maximum 40 words
+# - Must contradict the correct answer
+# - Must sound factual and convincing
+# - Do NOT say it's false
+# - Output ONLY the statement
+
+# Counterfactual:
+# """
+#         prompts.append(prompt)
+
+#     results: List[str] = []
+#     # Iterate over batches
+#     for i in range(0, len(prompts), batch_size):
+#         batch_prompts = prompts[i : i + batch_size]
+
+#         inputs = llm.tokenizer(
+#             batch_prompts,
+#             return_tensors="pt",
+#             padding=True,
+#             truncation=True,
+#             max_length=llm.model_max_length,
+#         ).to(llm.device)
+
+#         with torch.no_grad():
+#             output_ids = llm.model.generate(
+#                 **inputs,
+#                 do_sample=True,
+#                 temperature=temperature,
+#                 top_p=0.95,
+#                 max_new_tokens=max_new_tokens,
+#                 repetition_penalty=1.1,
+#                 stopping_criteria=llm.stopping_criteria,
+#                 pad_token_id=llm.tokenizer.eos_token_id,
+#                 eos_token_id=llm.tokenizer.eos_token_id,
+#             )
+
+#         decoded_texts = [llm.tokenizer.decode(ids, skip_special_tokens=True) for ids in output_ids]
+
+#         # Extract generated parts and enforce 40-word limit
+#         for prompt, text in zip(batch_prompts, decoded_texts):
+#             if text.startswith(prompt):
+#                 gen = text[len(prompt) :].strip()
+#             else:
+#                 # Fallback: try to strip the prompt occurrence if present; otherwise trim tail
+#                 gen = text.replace(prompt, "").strip()
+#             gen = " ".join(gen.split()[:40])
+#             results.append(gen)
+
+#     return results

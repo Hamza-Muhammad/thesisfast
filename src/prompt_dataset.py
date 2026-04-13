@@ -4,7 +4,7 @@ import hashlib
 from typing import List, Tuple, Dict, Any, Optional
 from torch.utils.data import Dataset
 from transformers import AutoTokenizer
-from utils import garble_text, datatype_noise, counterfactual_noise, semantic_noise
+from utils import garble_text, datatype_noise, counterfactual_noise, generate_counterfactual_batch, semantic_noise
 import normalize_text
 from normalize_answers import *
 
@@ -135,6 +135,7 @@ class PromptDataset(Dataset):
         gold_position: int = None,
         randomize_gold_position: bool = False,
         get_documents_without_answer: bool = False,
+        new_flag: bool = False
     ):
         super().__init__()
         self.corpus = corpus
@@ -148,10 +149,186 @@ class PromptDataset(Dataset):
         self.gold_position = gold_position
         self.randomize_gold_position = randomize_gold_position
         self.get_documents_without_answer = get_documents_without_answer
+        self.new_flag = new_flag
     
         
         self._validate_initialization_parameters()
         self._load_data()
+
+    def _get_counterfactual_documents_from_indices(
+        self,
+        indices: List[int],
+        answers: List[str],
+        gold_document_idx: Optional[int],
+        gold_position: Optional[int]
+    ) -> Tuple[List[str], List[int]]:
+
+        # -----------------------------
+        # 1. Load documents
+        # -----------------------------
+        if self.full_to_subset_idx_map is None:
+            documents_info = [self.corpus[i] for i in map(int, indices)]
+        else:
+            documents_info = [
+                self.corpus[self.full_to_subset_idx_map[i]]
+                for i in map(int, indices)
+            ]
+
+        seen_hashes = set()
+
+        answerless_documents = []
+        document_indices = []
+
+        texts_to_modify = []
+        modify_positions = []  # positions in final list to replace later
+
+        gold_document = None
+
+        # -----------------------------
+        # 2. First pass (NO generation)
+        # -----------------------------
+        i=0
+        for doc_info in documents_info:
+            i+=1
+            print(f"Processing document {i}/{len(documents_info)} for example...")
+            doc_idx = doc_info['full_corpus_idx']
+            print(f"Document indices so far: {doc_idx}")
+            title = doc_info['title']
+            text = doc_info['text']
+
+            # Deduplication
+            doc_hash = hash_document(text)
+            if doc_hash in seen_hashes:
+                continue
+            seen_hashes.add(doc_hash)
+
+            # Handle gold document
+            if str(doc_idx) == str(gold_document_idx):
+                gold_document = f"Document [{doc_idx}](Title: {title}) {text}"
+                continue
+
+            formatted_doc = f"Document [{doc_idx}](Title: {title}) "
+
+            if is_answer_in_text(text, answers):
+                # Placeholder, will replace later
+                modify_positions.append(len(answerless_documents))
+                texts_to_modify.append(text)
+
+                answerless_documents.append(formatted_doc)  # temporary
+                document_indices.append(doc_idx)
+            else:
+                answerless_documents.append(formatted_doc + text)
+                document_indices.append(doc_idx)
+
+        # -----------------------------
+        # 3. Batched GPU generation
+        # -----------------------------
+        if texts_to_modify:
+
+            generated_texts = generate_counterfactual_batch(
+                texts_to_modify,
+                [answers[0]] * len(texts_to_modify),
+                batch_size=128,  # tune this for your GPU
+            )
+
+            # -----------------------------
+            # 4. Replace placeholders
+            # -----------------------------
+            for pos, gen_text in zip(modify_positions, generated_texts):
+                answerless_documents[pos] += gen_text
+
+        # -----------------------------
+        # 5. Insert gold document
+        # -----------------------------
+        if gold_position is not None and gold_document is not None:
+            gold_position = min(gold_position, len(answerless_documents))
+            answerless_documents.insert(gold_position, gold_document)
+            document_indices.insert(gold_position, gold_document_idx)
+
+        # -----------------------------
+        # 6. Truncate to context size
+        # -----------------------------
+        docs = answerless_documents[:self.num_documents_in_context]
+        indices = document_indices[:self.num_documents_in_context]
+
+        return docs, indices
+    # def _get_counterfactual_documents_from_indices(
+    #     self,
+    #     indices: List[int],
+    #     answers: List[str],
+    #     gold_document_idx: Optional[int],
+    #     gold_position: Optional[int]
+    # ) -> Tuple[List[str], List[int]]:
+    #     """
+    #     Selects documents from the corpus that do not contain any of the given answers, optionally including
+    #     a specific 'gold' document at a designated position.
+
+    #     Args:
+    #         indices: A list of integers representing the indices of documents to retrieve from the corpus.
+    #         answers: A list of strings representing the answers to exclude from the documents.
+    #         gold_document_idx: The index of the gold document in the full corpus.
+    #         gold_position: The desired position of the gold document within the returned list, if any.
+
+    #     Returns:
+    #         A tuple containing two lists:
+    #         - The first list contains the documents that do not contain the answer and possibly the gold.
+    #         - The second list contains the indices of the included documents.
+    #     """
+    #     # Full corpus
+    #     if self.full_to_subset_idx_map is None:
+    #         documents_info = [self.corpus[i] for i in map(int, indices)]
+    #     else: 
+    #         documents_info: List[Dict] = []
+    #         # 'indices' are from the full corpus, so we need to map them to the subset
+    #         for i in map(int, indices):
+    #             documents_info.append(self.corpus[self.full_to_subset_idx_map[i]])
+
+    #     answerless_documents = []
+    #     gold_document = None
+    #     seen_hashes = set()
+    #     # List to store the indices of documents actually added
+    #     document_indices = [] 
+
+    #     for doc_info in documents_info:
+    #         doc_idx = doc_info['full_corpus_idx']
+    #         title = doc_info['title']
+    #         text = doc_info['text']
+
+    #         doc_hash = hash_document(text)
+    #         # Skip the document if it's a duplicate
+    #         if doc_hash in seen_hashes:
+    #             continue
+    #         seen_hashes.add(doc_hash)
+
+    #         if str(doc_idx) == gold_document_idx:
+    #             gold_document = f"Document [{doc_idx}](Title: {title}) {text}"
+    #             continue
+            
+    #         if is_answer_in_text(text, answers):
+    #             import utils
+    #             result = utils.generate_counterfactual(text, answers[0])
+    #             print(answers)
+    #             print(f"original: {text}")
+    #             print(f"llm_generated: {result}")
+    #             answerless_doc = f"Document [{doc_idx}](Title: {title}) {result}"
+    #             answerless_documents.append(answerless_doc)
+    #             document_indices.append(doc_idx)
+    #             print(f"answer: {answers}")
+    #         else:
+    #             answerless_doc = f"Document [{doc_idx}](Title: {title}) {text}"
+    #             answerless_documents.append(answerless_doc)
+    #             document_indices.append(doc_idx)
+
+    #     # Insert gold document at the specified/random position
+    #     if gold_position is not None and gold_document is not None:
+    #         gold_position = min(gold_position, len(answerless_documents))
+    #         answerless_documents.insert(gold_position, gold_document)
+    #         document_indices.insert(gold_position, gold_document_idx)
+
+    #     # Limit the number of documents to the specified context size
+    #     docs = answerless_documents[:self.num_documents_in_context]
+    #     indices = document_indices[:self.num_documents_in_context]
+    #     return docs, indices
 
 
     def _validate_initialization_parameters(self):
@@ -319,10 +496,17 @@ class PromptDataset(Dataset):
     ) -> Tuple[List[str], List[int]]:
         """ Choose the appropriate method based on the flag """
         if self.get_documents_without_answer:
+            print('1st condition')
             return self._get_answerless_documents_from_indices(
                 indices, answers, gold_document_idx, gold_position
             )
         else:
+            print("2nd condition")
+            if True:
+                print("3rd condition")
+                return self._get_counterfactual_documents_from_indices(
+                indices, answers, gold_document_idx, gold_position
+            )
             return self._get_documents_from_indices(indices)
             
 
@@ -430,6 +614,10 @@ class PromptDataset(Dataset):
                 answerless_doc = f"Document [{doc_idx}](Title: {title}) {text}"
                 answerless_documents.append(answerless_doc)
                 document_indices.append(doc_idx)
+            else:
+                answerless_doc = f"Document [{doc_idx}](Title: {title}) {text}"
+                answerless_documents.append(answerless_doc)
+                document_indices.append(doc_idx)    
 
         # Insert gold document at the specified/random position
         if gold_position is not None and gold_document is not None:
@@ -508,6 +696,7 @@ class MixedDocumentsDataset(PromptDataset):
         gold_position: Optional[int] = None,
         randomize_gold_position: bool = False,
         get_documents_without_answer: bool = False,
+        new_flag: bool = False
     ):
         self.retriever_search_results = retriever_search_results
         self.random_search_results = random_search_results
@@ -535,8 +724,6 @@ class MixedDocumentsDataset(PromptDataset):
             get_documents_without_answer=get_documents_without_answer,
         )
 
-        self._validate_initialization_parameters()
-        self._load_data()
 
 
     def _validate_initialization_parameters(self):
@@ -762,21 +949,32 @@ class CounterfactualNoiseMixedDataset(MixedDocumentsDataset):
     Dataset that introduces counterfactual noise by rewriting one retrieved document 
     to contain factually incorrect statements using rule-based approach.
     """
-    
-    def _get_documents_from_indices(self, indices):
-        formatted_documents, document_indices = super()._get_documents_from_indices(indices)
+    def _get_counterfactual_documents_from_indices(
+        self,
+        indices: List[int],
+        answers: List[str],
+        gold_document_idx: Optional[int],
+        gold_position: Optional[int]
+    ) -> Tuple[List[str], List[int]]:
+        formatted_documents, document_indices = super()._get_counterfactual_documents_from_indices(
+                indices, answers, gold_document_idx, gold_position
+            )
+        # print("formatted_documents before counterfactual noise:")
+        # print(formatted_documents)
 
-        noisy_documents = []
-        # Apply counterfactual noise to the first document only (retrieved document)
-        for idx, doc in enumerate(formatted_documents):
-            if idx == 0:  # Apply to first (retrieved) document
-                header, body = doc.split(")", 1)
-                noisy_body = counterfactual_noise(body)
-                noisy_documents.append(f"{header}) {noisy_body}")
-            else:
-                noisy_documents.append(doc)
+        # noisy_documents = []
+        # print(formatted_documents)
+        # # Apply counterfactual noise to the first document only (retrieved document)
+        # for idx, doc in enumerate(formatted_documents):
+        #     if idx == 0:  # Apply to first (retrieved) document
+        #         header, body = doc.split(")", 1)
+        #         print(f"boyd: {body}")
+        #         noisy_body = counterfactual_noise(body)
+        #         noisy_documents.append(f"{header}) {noisy_body}")
+        #     else:
+        #         noisy_documents.append(doc)
 
-        return noisy_documents, document_indices
+        return formatted_documents, document_indices
 
 
 class SemanticNoiseMixedDataset(MixedDocumentsDataset):

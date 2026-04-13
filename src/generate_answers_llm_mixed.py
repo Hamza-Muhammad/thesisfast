@@ -31,7 +31,7 @@ info = {
         "contriever_search_results_path": "data/contriever_search_results_at150.pkl",
     },
     "test": {
-        "data_path": 'data/test.json',
+        "data_path": 'data/test_dataset.json',
         "random_results_path": "data/10k_other_random_results_at60.pkl",
         "contriever_search_results_path": "data/contriever_test_search_results_at150.pkl",
         "bm25_search_results_path": "data/bm25_test_search_results_at250.pkl",
@@ -162,6 +162,7 @@ def initialize_dataset_and_loader(
             do_normalize_query=True, 
             gold_position=args.gold_position, # None in these experiments
             get_documents_without_answer=args.get_documents_without_answer,
+            new_flag=True
         )
     
     elif args.semantic:
@@ -254,6 +255,7 @@ def generate_and_save(
     answer_string_in_prompt = "### Response:" if 'mpt' in llm_id else "Answer:"
 
     all_info = []  
+
     for idx, prompt_batch in enumerate(tqdm(prompt_dataloader)):
         prompts = prompt_batch['prompt']
         generated_output = llm.generate(prompts, max_new_tokens=args.max_new_tokens)
@@ -303,7 +305,7 @@ def main():
     print("Prompt dataset loaded")
 
     print_info(args)
-    # generate_and_save(args, llm, prompt_dataloader)
+    generate_and_save(args, llm, prompt_dataloader)
 
 
 
