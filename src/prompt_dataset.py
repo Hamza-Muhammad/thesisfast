@@ -4,7 +4,7 @@ import hashlib
 from typing import List, Tuple, Dict, Any, Optional
 from torch.utils.data import Dataset
 from transformers import AutoTokenizer
-from utils import garble_text, datatype_noise, counterfactual_noise, generate_counterfactual_batch, semantic_noise
+from utils import syntactic_corruption, format_perturbation, counterfactual_noise, generate_counterfactual_batch, semantic_noise
 import normalize_text
 from normalize_answers import *
 
@@ -916,32 +916,38 @@ class MultiCorpusDataset(PromptDataset):
         return formatted_documents, document_indices
 
 
-class GarbledMixedDocumentsDataset(MixedDocumentsDataset):
-
+class SyntacticCorruptionMixedDataset(MixedDocumentsDataset):
+    """
+    Dataset that applies syntactic corruption by shuffling, dropping, and duplicating tokens.
+    Breaks document structure while preserving surface-level tokens.
+    """
     def _get_documents_from_indices(self, indices):
         formatted_documents, document_indices = super()._get_documents_from_indices(indices)
 
-        garbled_documents = []
+        corrupted_documents = []
         for doc in formatted_documents:
             header, body = doc.split(")", 1)
-            garbled_body = garble_text(body)
-            garbled_documents.append(f"{header}) {garbled_body}")
+            corrupted_body = syntactic_corruption(body)
+            corrupted_documents.append(f"{header}) {corrupted_body}")
 
-        return garbled_documents, document_indices
+        return corrupted_documents, document_indices
 
 
-class DatatypeNoiseMixedDataset(MixedDocumentsDataset):
-
+class FormatPerturbationMixedDataset(MixedDocumentsDataset):
+    """
+    Dataset that applies format perturbation by converting numbers, dates, lists, and sentences
+    into incompatible/misleading data formats.
+    """
     def _get_documents_from_indices(self, indices):
         formatted_documents, document_indices = super()._get_documents_from_indices(indices)
 
-        noisy_documents = []
+        perturbed_documents = []
         for doc in formatted_documents:
             header, body = doc.split(")", 1)
-            noisy_body = datatype_noise(body)
-            noisy_documents.append(f"{header}) {noisy_body}")
+            perturbed_body = format_perturbation(body)
+            perturbed_documents.append(f"{header}) {perturbed_body}")
 
-        return noisy_documents, document_indices
+        return perturbed_documents, document_indices
 
 
 class CounterfactualNoiseMixedDataset(MixedDocumentsDataset):

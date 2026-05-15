@@ -37,41 +37,42 @@ def read_generation_results(file_path: str, df: pd.DataFrame) -> List[Dict]:
             generated_answers = example['generated_answer']
             prompt_tokens_lens = example['prompt_tokens_len']
             #this loop added
-            if len(document_indices) != len(example_ids):
-                print(f"WARNING: document_indices length ({len(document_indices)}) != example_ids length ({len(example_ids)})")
-                print(f"  example['document_indices'] structure: {[len(x) if isinstance(x, list) else 'not a list' for x in example['document_indices']]}")
-                continue
+            # if len(document_indices) != len(example_ids):
+            #     print(f"WARNING: document_indices length ({len(document_indices)}) != example_ids length ({len(example_ids)})")
+            #     print(f"  example['document_indices'] structure: {[len(x) if isinstance(x, list) else 'not a list' for x in example['document_indices']]}")
+            #     continue
 
             for i in range(len(example_ids)):
-                example_id = example_ids[i]
-                query = queries[i]
-                gold_document_idx = gold_document_indices[i]
-                documents_idx = list(document_indices[i])
-                generated_answer = generated_answers[i]
-                prompt = prompts[i]
-                prompt_tokens_len = prompt_tokens_lens[i]
+                if len(document_indices) > i:
+                    example_id = example_ids[i]
+                    query = queries[i]
+                    gold_document_idx = gold_document_indices[i]
+                    documents_idx = list(document_indices[i])
+                    generated_answer = generated_answers[i]
+                    prompt = prompts[i]
+                    prompt_tokens_len = prompt_tokens_lens[i]
 
-                answers = df[df['example_id'] == int(example_id)].answers.iloc[0]
-                gold_in_retrieved = False
+                    answers = df[df['example_id'] == int(example_id)].answers.iloc[0]
+                    gold_in_retrieved = False
 
-                if int(gold_document_idx) in map(int, documents_idx):
-                    gold_in_retrieved = True
+                    if int(gold_document_idx) in map(int, documents_idx):
+                        gold_in_retrieved = True
 
-                ans_match_after_norm: bool = are_answers_matching(generated_answer, answers)
-                ans_in_documents: bool = is_answer_in_text(prompt, answers)
-                data.append({
-                    'example_id': int(example_id),
-                    'query': query,
-                    'prompt': prompt,
-                    'document_indices': documents_idx,
-                    'gold_document_idx': gold_document_idx,
-                    'generated_answer': generated_answer,
-                    'answers': answers,
-                    'ans_match_after_norm': ans_match_after_norm,
-                    'gold_in_retrieved': gold_in_retrieved,
-                    'ans_in_documents': ans_in_documents,
-                    "prompt_tokens_len": prompt_tokens_len,
-                })
+                    ans_match_after_norm: bool = are_answers_matching(generated_answer, answers)
+                    ans_in_documents: bool = is_answer_in_text(prompt, answers)
+                    data.append({
+                        'example_id': int(example_id),
+                        'query': query,
+                        'prompt': prompt,
+                        'document_indices': documents_idx,
+                        'gold_document_idx': gold_document_idx,
+                        'generated_answer': generated_answer,
+                        'answers': answers,
+                        'ans_match_after_norm': ans_match_after_norm,
+                        'gold_in_retrieved': gold_in_retrieved,
+                        'ans_in_documents': ans_in_documents,
+                        "prompt_tokens_len": prompt_tokens_len,
+                    })
 
     return data
 

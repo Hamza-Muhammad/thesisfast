@@ -158,7 +158,7 @@ def read_test_corpus_with_random_and_contriever():
 import random
 import re
 
-def garble_text(
+def syntactic_corruption(
     text: str,
     shuffle_ratio: float = 0.6,
     drop_ratio: float = 0.15,
@@ -166,17 +166,18 @@ def garble_text(
     seed: int = None
 ) -> str:
     """
-    Garble a document by breaking syntax while keeping surface tokens.
+    Apply syntactic corruption to a document by breaking syntax while keeping surface tokens.
+    Corrupts document structure through token shuffling, dropping, and duplication.
 
     Args:
         text: original document text
-        shuffle_ratio: fraction of tokens to shuffle
-        drop_ratio: fraction of tokens to drop
-        duplicate_ratio: fraction of tokens to duplicate
+        shuffle_ratio: fraction of tokens to shuffle (default: 0.6 = 60%)
+        drop_ratio: fraction of tokens to drop (default: 0.15 = 15%)
+        duplicate_ratio: fraction of tokens to duplicate (default: 0.1 = 10%)
         seed: for reproducibility
 
     Returns:
-        Garbled text
+        Text with syntactic corruption applied
     """
     if seed is not None:
         random.seed(seed)
@@ -216,12 +217,13 @@ import random
 import re
 from datetime import datetime
 
-def datatype_noise(
+def format_perturbation(
     text: str,
     seed: int = None
 ) -> str:
     """
-    Convert factual text into incompatible / misleading data formats.
+    Apply format perturbation to text by converting factual information into incompatible/misleading data formats.
+    Transforms numbers, dates, lists, and sentences into misleading structural representations.
     """
     if seed is not None:
         random.seed(seed)
@@ -444,7 +446,7 @@ def semantic_noise(
     
     return modified_text, selected_idx
 
-from llm import llm
+# from llm import llm
 
 # def generate_counterfactual(context: str, correct_answer: str) -> str:
 #     """Compatibility wrapper around batched generation for a single item."""

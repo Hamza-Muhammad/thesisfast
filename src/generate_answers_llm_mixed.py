@@ -12,8 +12,8 @@ from llm import LLM
 from utils import *
 from prompt_dataset import (
     MixedDocumentsDataset, 
-    GarbledMixedDocumentsDataset, 
-    DatatypeNoiseMixedDataset,
+    SyntacticCorruptionMixedDataset, 
+    FormatPerturbationMixedDataset,
     CounterfactualNoiseMixedDataset,
     SemanticNoiseMixedDataset
 )
@@ -55,8 +55,8 @@ def parse_arguments():
     parser.add_argument('--max_new_tokens', type=int, help='Maximum number of tokens to generate', default=15)
     parser.add_argument('--batch_size', type=int)
     parser.add_argument('--save_every', type=int, default=250)
-    parser.add_argument('--illegal', type=str2bool, help='Add illegal sentence noise', default=False)  #ilegal sentence noise 1
-    parser.add_argument('--datatype', type=str2bool, help='Add datatype noise', default=False)  #datatype sentence noise 1
+    parser.add_argument('--syntactic_corruption', type=str2bool, help='Add syntactic corruption (token shuffling)', default=False)
+    parser.add_argument('--format_perturbation', type=str2bool, help='Add format perturbation (number/date/list formatting)', default=False)
     parser.add_argument('--counterfactual', type=str2bool, help='Add counterfactual noise', default=False)  # counterfactual noise
     parser.add_argument('--semantic', type=str2bool, help='Add semantic noise', default=False)  # semantic noise
     args = parser.parse_args()
@@ -121,8 +121,8 @@ def initialize_dataset_and_loader(
         "num_random_documents": args.num_random_documents,
         "put_retrieved_first": args.put_retrieved_first,
     }
-    if args.datatype:
-        prompt_ds = DatatypeNoiseMixedDataset(
+    if args.format_perturbation:
+        prompt_ds = FormatPerturbationMixedDataset(
             corpus=corpus, data_path=info[args.split]['data_path'], 
             tokenizer=tokenizer, 
             max_tokenized_length=args.model_max_length - 2, 
@@ -135,9 +135,8 @@ def initialize_dataset_and_loader(
             get_documents_without_answer=args.get_documents_without_answer,
         )
 
-    elif args.illegal:
-        print("I am here")
-        prompt_ds = GarbledMixedDocumentsDataset(
+    elif args.syntactic_corruption:
+        prompt_ds = SyntacticCorruptionMixedDataset(
             corpus=corpus, data_path=info[args.split]['data_path'], 
             tokenizer=tokenizer, 
             max_tokenized_length=args.model_max_length - 2, 
@@ -218,8 +217,8 @@ def print_info(args: argparse.Namespace):
     print(f"DOCUMENTS WITHOUT ANSWER: {args.get_documents_without_answer}")
     print(f"BATCH SIZE: {args.batch_size}")
     print(f"SAVE EVERY: {args.save_every}")
-    print(f"ILLEGAL NOISE: {args.illegal}")
-    print(f"DATATYPE NOISE: {args.datatype}")
+    print(f"SYNTACTIC CORRUPTION: {args.syntactic_corruption}")
+    print(f"FORMAT PERTURBATION: {args.format_perturbation}")
     print(f"COUNTERFACTUAL NOISE: {args.counterfactual}")
     print(f"SEMANTIC NOISE: {args.semantic}")
 
